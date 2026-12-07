@@ -210,6 +210,20 @@
       setTimeout(() => URL.revokeObjectURL(url), 10000);
     }
 
+    async function blobParaBase64Seguro(blob) {
+      const buffer = await blob.arrayBuffer();
+      const bytes = new Uint8Array(buffer);
+      const tamanhoBloco = 0x8000;
+      let binario = "";
+
+      for (let i = 0; i < bytes.length; i += tamanhoBloco) {
+        const pedaco = bytes.subarray(i, i + tamanhoBloco);
+        binario += String.fromCharCode.apply(null, pedaco);
+      }
+
+      return btoa(binario);
+    }
+
     async function enviarParaDrive(blob, fileName) {
       const urlFinal = limparUrlScript(cfg.scriptUrl);
       if (!urlFinal || !urlFinal.endsWith("/exec")) {
@@ -220,29 +234,20 @@
 
       cloudStatus.textContent = "Drive: enviando...";
 
-      const base64 = await new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => {
-          const partes = String(reader.result || "").split(",");
-          resolve(partes.length > 1 ? partes[1] : "");
-        };
-        reader.onerror = () => reject(new Error("Falha ao ler o vídeo em base64."));
-        reader.readAsDataURL(blob);
-      });
-
-      if (!base64) {
-        cloudStatus.textContent = "Drive: vídeo vazio";
-        avisar("Não foi possível converter o vídeo para envio.");
-        return;
-      }
-
       try {
+        const base64 = await blobParaBase64Seguro(blob);
+        if (!base64) {
+          cloudStatus.textContent = "Drive: vídeo vazio";
+          avisar("Não foi possível gerar o base64 do vídeo.");
+          return;
+        }
+
         const resp = await fetch(urlFinal, {
           method: "POST",
           headers: { "Content-Type": "text/plain;charset=utf-8" },
           body: JSON.stringify({
             fileName: fileName,
-            mimeType: blob.type || "video/webm",
+            mimeType: "video/webm",
             base64: base64
           })
         });
@@ -253,7 +258,7 @@
           dados = JSON.parse(texto);
         } catch (_) {
           cloudStatus.textContent = "Drive: resposta inválida";
-          avisar("O script respondeu fora do padrão JSON. Verifique permissão 'Qualquer pessoa'.");
+          avisar("Resposta inesperada do Apps Script. Verifique se está implantado como Qualquer pessoa.");
           return;
         }
 
@@ -266,7 +271,7 @@
         }
       } catch (err) {
         cloudStatus.textContent = "Drive: falha rede/CORS";
-        avisar("Falha ao conectar ao Apps Script: " + (err && err.message ? err.message : "erro de rede"));
+        avisar("Falha ao enviar: " + (err && err.message ? err.message : "erro de rede"));
       }
     }
 

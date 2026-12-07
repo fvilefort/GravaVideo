@@ -1,907 +1,365 @@
 <!DOCTYPE html>
-<html lang="pt-BR" class="dark">
+<html lang="pt-BR">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <meta name="theme-color" content="#09090b">
-    <meta name="mobile-web-app-capable" content="yes">
-    <meta name="apple-mobile-web-app-capable" content="yes">
-    <title>Vile - Câmera Veicular</title>
-    
-    <!-- Tailwind CSS para estilização rápida, responsiva e moderna -->
-    <script src="https://cdn.tailwindcss.com"></script>
-    
-    <!-- Google Fonts: Inter e JetBrains Mono (para relógio e velocímetro) -->
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700;800&display=swap" rel="stylesheet">
-    
-    <!-- Phosphor Icons para ícones nítidos e de alto contraste -->
-    <script src="https://unpkg.com/@phosphor-icons/web"></script>
-
-    <script>
-        tailwind.config = {
-            darkMode: 'class',
-            theme: {
-                extend: {
-                    fontFamily: {
-                        sans: ['Inter', 'sans-serif'],
-                        mono: ['JetBrains Mono', 'monospace'],
-                    },
-                    animation: {
-                        'pulse-fast': 'pulse 1s cubic-bezier(0.4, 0, 0.6, 1) infinite',
-                    }
-                }
-            }
-        }
-    </script>
-
-    <style>
-        /* Previne seleção de texto acidental e pull-to-refresh no celular */
-        body {
-            overscroll-behavior-y: contain;
-            user-select: none;
-            -webkit-user-select: none;
-            background-color: #09090b;
-            color: #fafafa;
-        }
-
-        /* Oculta barras de rolagem mantendo funcionalidade */
-        .no-scrollbar::-webkit-scrollbar {
-            display: none;
-        }
-        .no-scrollbar {
-            -ms-overflow-style: none;
-            scrollbar-width: none;
-        }
-
-        /* Efeito de vidro escuro para sobreposições na câmera */
-        .hud-glass {
-            background: rgba(9, 9, 11, 0.72);
-            backdrop-filter: blur(8px);
-            -webkit-backdrop-filter: blur(8px);
-            border: 1px solid rgba(255, 255, 255, 0.12);
-        }
-    </style>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>VileCam - Dashcam BR</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
+    body { background: #000; color: #fff; overflow: hidden; height: 100vh; width: 100vw; }
+    video { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: cover; background: #111; }
+    .hud-top {
+      position: fixed; top: 12px; left: 12px; right: 12px;
+      display: flex; justify-content: space-between; align-items: center; gap: 8px; z-index: 10;
+    }
+    .badge {
+      background: rgba(0, 0, 0, 0.65); padding: 8px 12px; border-radius: 10px;
+      font-size: 13px; border: 1px solid rgba(255,255,255,0.15); backdrop-filter: blur(4px);
+    }
+    .rec-dot {
+      display: inline-block; width: 10px; height: 10px; border-radius: 50%;
+      background: #666; margin-right: 6px;
+    }
+    .recording .rec-dot { background: #ff2e2e; animation: pulse 1s infinite; }
+    @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.25; } }
+    .hud-bottom {
+      position: fixed; bottom: 18px; left: 12px; right: 12px;
+      display: flex; justify-content: space-between; align-items: center; gap: 10px; z-index: 10;
+    }
+    button {
+      border: none; border-radius: 12px; padding: 14px 18px; font-size: 15px; font-weight: 600;
+      cursor: pointer; color: #fff; background: rgba(30, 30, 30, 0.85);
+      border: 1px solid rgba(255,255,255,0.2);
+    }
+    #btnRec { background: #d92626; flex: 1; font-size: 16px; }
+    #btnRec.ativo { background: #222; border-color: #ff4444; }
+    .modal {
+      display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.85);
+      z-index: 20; padding: 20px; overflow-y: auto;
+    }
+    .modal.aberto { display: flex; flex-direction: column; justify-content: center; }
+    .card {
+      background: #18181b; border: 1px solid #333; border-radius: 16px;
+      padding: 18px; max-width: 460px; width: 100%; margin: auto;
+    }
+    .card h2 { font-size: 18px; margin-bottom: 14px; }
+    .campo { margin-bottom: 12px; }
+    .campo label { display: block; font-size: 13px; color: #bbb; margin-bottom: 5px; }
+    .campo input, .campo select {
+      width: 100%; padding: 10px; border-radius: 8px; border: 1px solid #444;
+      background: #09090b; color: #fff; font-size: 14px;
+    }
+    .check-row { display: flex; align-items: center; gap: 8px; margin: 10px 0; font-size: 14px; }
+    .check-row input { width: 18px; height: 18px; }
+    .acoes-modal { display: flex; gap: 10px; margin-top: 16px; }
+    .acoes-modal button { flex: 1; }
+    .btn-salvar { background: #16a34a; }
+    #toast {
+      position: fixed; top: 62px; left: 50%; transform: translateX(-50%);
+      background: rgba(15, 23, 42, 0.92); border: 1px solid #38bdf8;
+      padding: 8px 14px; border-radius: 10px; font-size: 13px; z-index: 15;
+      display: none; text-align: center; max-width: 90%;
+    }
+  </style>
 </head>
-<body class="h-[100dvh] w-screen overflow-hidden flex flex-col bg-zinc-950 text-zinc-50 font-sans">
+<body>
+  <video id="preview" autoplay playsinline muted></video>
 
-    <!-- ==================== TELA INICIAL / PERMISSÃO ==================== -->
-    <div id="startScreen" class="fixed inset-0 z-50 bg-zinc-950 flex flex-col items-center justify-between p-6 text-center">
-        <div class="w-full flex justify-between items-center">
-            <span class="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1 rounded-full bg-zinc-900 border border-zinc-800 text-zinc-400">
-                <i class="ph-fill ph-car text-amber-500"></i> Modo Veicular
-            </span>
-            <button onclick="toggleModal('helpModal')" class="p-2.5 rounded-xl bg-zinc-900 border border-zinc-800 text-zinc-300 active:scale-95 transition">
-                <i class="ph ph-question text-xl"></i>
-            </button>
-        </div>
+  <div class="hud-top">
+    <div class="badge" id="statusRec"><span class="rec-dot"></span><span id="timer">00:00</span></div>
+    <div class="badge" id="velBadge">0 km/h</div>
+    <div class="badge" id="cloudStatus">Drive: aguardando</div>
+  </div>
 
-        <div class="max-w-sm flex flex-col items-center my-auto">
-            <div class="w-20 h-20 rounded-3xl bg-gradient-to-br from-red-600 to-amber-600 flex items-center justify-center shadow-lg shadow-red-600/20 mb-6">
-                <i class="ph-fill ph-video-camera text-4xl text-white"></i>
-            </div>
-            <h1 class="text-3xl font-extrabold tracking-tight mb-2">Dashcam BR</h1>
-            <p class="text-zinc-400 text-sm leading-relaxed mb-6">
-                Otimizado para <strong class="text-zinc-200">Samsung Galaxy A12</strong>. Grave suas viagens com fluidez, velocímetro GPS e tela sempre ativa.
-            </p>
+  <div id="toast"></div>
 
-            <!-- Seleção rápida antes de iniciar -->
-            <div class="w-full bg-zinc-900/90 border border-zinc-800 rounded-2xl p-4 mb-6 text-left space-y-3">
-                <div class="flex items-center justify-between">
-                    <span class="text-sm font-medium text-zinc-300 flex items-center gap-2">
-                        <i class="ph ph-film-strip text-amber-500 text-lg"></i> Qualidade de Vídeo
-                    </span>
-                    <select id="initialQualitySelect" onchange="syncQuality(this.value)" class="bg-zinc-800 text-white text-sm font-semibold rounded-xl px-3 py-2 border border-zinc-700 focus:outline-none">
-                        <option value="720p" selected>720p HD (Recomendado)</option>
-                        <option value="480p">480p (Economia Máxima)</option>
-                    </select>
-                </div>
-                <div class="flex items-center justify-between pt-2 border-t border-zinc-800/80">
-                    <span class="text-sm font-medium text-zinc-300 flex items-center gap-2">
-                        <i class="ph ph-download-simple text-emerald-500 text-lg"></i> Salvar ao parar
-                    </span>
-                    <label class="relative inline-flex items-center cursor-pointer">
-                        <input type="checkbox" id="autoDownloadCheck" checked class="sr-only peer">
-                        <div class="w-11 h-6 bg-zinc-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-zinc-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-500"></div>
-                    </label>
-                </div>
-            </div>
+  <div class="hud-bottom">
+    <button id="btnConfig">⚙️ Config</button>
+    <button id="btnRec">● Iniciar Gravação</button>
+    <button id="btnCam">🔄 Câmera</button>
+  </div>
 
-            <button id="btnStartCamera" onclick="initApp()" class="w-full py-4 px-6 rounded-2xl bg-red-600 hover:bg-red-500 active:scale-95 transition font-bold text-lg text-white shadow-xl shadow-red-600/30 flex items-center justify-center gap-3">
-                <i class="ph-fill ph-camera text-2xl"></i>
-                Iniciar Câmera do Carro
-            </button>
-        </div>
-
-        <p class="text-xs text-zinc-500">
-            Dica: Posicione o celular na horizontal (paisagem) no suporte do painel para maior ângulo de visão.
-        </p>
+  <div class="modal" id="modalConfig">
+    <div class="card">
+      <h2>Configurações do VileCam</h2>
+      <div class="campo">
+        <label>URL do Google Apps Script (termina em /exec):</label>
+        <input type="url" id="inpScriptUrl" placeholder="https://script.google.com/macros/s/.../exec" />
+      </div>
+      <div class="campo">
+        <label>Duração de cada bloco de vídeo (para subir leve ao Drive):</label>
+        <select id="selBloco">
+          <option value="60000">1 minuto (recomendado para 4G)</option>
+          <option value="120000" selected>2 minutos (equilibrado)</option>
+          <option value="180000">3 minutos (ideal no Wi-Fi)</option>
+        </select>
+      </div>
+      <div class="campo">
+        <label>Qualidade de vídeo:</label>
+        <select id="selRes">
+          <option value="480">480p (leve e rápido na nuvem)</option>
+          <option value="720" selected>720p HD (padrão)</option>
+        </select>
+      </div>
+      <div class="check-row">
+        <input type="checkbox" id="chkDrive" checked />
+        <label for="chkDrive">Enviar automaticamente ao Google Drive</label>
+      </div>
+      <div class="check-row">
+        <input type="checkbox" id="chkLocal" checked />
+        <label for="chkLocal">Salvar cópia também no celular/PC (Downloads)</label>
+      </div>
+      <div class="check-row">
+        <input type="checkbox" id="chkAudio" />
+        <label for="chkAudio">Gravar áudio do microfone</label>
+      </div>
+      <div class="acoes-modal">
+        <button id="btnFechar">Cancelar</button>
+        <button class="btn-salvar" id="btnSalvarCfg">Salvar</button>
+      </div>
     </div>
+  </div>
 
-    <!-- ==================== ÁREA PRINCIPAL DA CÂMERA ==================== -->
-    <main class="relative flex-1 w-full h-full bg-black overflow-hidden flex items-center justify-center">
-        
-        <!-- Feed de Vídeo Direto (Sem processamento pesado de canvas para máxima performance no A12) -->
-        <video id="cameraPreview" autoplay playsinline muted class="w-full h-full object-cover"></video>
+  <script>
+    const videoEl = document.getElementById("preview");
+    const btnRec = document.getElementById("btnRec");
+    const btnConfig = document.getElementById("btnConfig");
+    const btnCam = document.getElementById("btnCam");
+    const modalConfig = document.getElementById("modalConfig");
+    const timerEl = document.getElementById("timer");
+    const statusRecEl = document.getElementById("statusRec");
+    const velBadge = document.getElementById("velBadge");
+    const cloudStatus = document.getElementById("cloudStatus");
+    const toastEl = document.getElementById("toast");
 
-        <!-- Placeholder caso câmera falhe ou reinicie -->
-        <div id="cameraErrorState" class="hidden absolute inset-0 flex flex-col items-center justify-center bg-zinc-950 p-6 text-center z-10">
-            <i class="ph-fill ph-warning-circle text-5xl text-amber-500 mb-3"></i>
-            <h2 class="text-xl font-bold mb-1">Câmera indisponível</h2>
-            <p id="cameraErrorMsg" class="text-sm text-zinc-400 max-w-xs mb-5">Verifique se você permitiu o acesso à câmera nas configurações do navegador.</p>
-            <button onclick="startCameraStream()" class="px-5 py-3 rounded-xl bg-zinc-800 text-white font-semibold active:scale-95">
-                Tentar Novamente
-            </button>
-        </div>
+    let streamAtual = null;
+    let mediaRecorder = null;
+    let chunks = [];
+    let gravando = false;
+    let usandoTraseira = true;
+    let segundos = 0;
+    let intervaloTimer = null;
+    let intervaloBloco = null;
+    let wakeLock = null;
 
-        <!-- ==================== HUD SUPERIOR (STATUS, RELÓGIO, AJUDA) ==================== -->
-        <div class="absolute top-0 inset-x-0 p-3 sm:p-4 flex items-start justify-between gap-2 z-20 pointer-events-none">
-            
-            <!-- Esquerda: Indicador REC + Cronômetro + Qualidade -->
-            <div class="flex flex-wrap items-center gap-2 pointer-events-auto">
-                <!-- Badge REC -->
-                <div id="recBadge" class="hud-glass px-3.5 py-2 rounded-2xl flex items-center gap-2.5 shadow-lg">
-                    <span id="recDot" class="w-3 h-3 rounded-full bg-zinc-500"></span>
-                    <span id="recStatusText" class="font-mono font-bold text-sm tracking-wider text-zinc-300">PRONTO</span>
-                    <span id="recTimer" class="font-mono font-extrabold text-base text-white pl-1 border-l border-zinc-700">00:00</span>
-                </div>
+    const cfg = {
+      scriptUrl: localStorage.getItem("vc_scriptUrl") || "",
+      blocoMs: Number(localStorage.getItem("vc_blocoMs") || 120000),
+      resolucao: localStorage.getItem("vc_resolucao") || "720",
+      enviarDrive: localStorage.getItem("vc_enviarDrive") !== "false",
+      salvarLocal: localStorage.getItem("vc_salvarLocal") !== "false",
+      audio: localStorage.getItem("vc_audio") === "true"
+    };
 
-                <!-- Badge Qualidade / Tela Ativa -->
-                <div class="hidden sm:flex hud-glass px-3 py-2 rounded-2xl items-center gap-2 text-xs font-semibold text-zinc-300">
-                    <span id="qualityBadgeText">720p</span>
-                    <span class="text-zinc-600">•</span>
-                    <span id="wakeLockIndicator" class="flex items-center gap-1 text-emerald-400" title="Tela mantida ligada">
-                        <i class="ph-fill ph-sun"></i> Tela Ativa
-                    </span>
-                </div>
-            </div>
+    function avisar(msg) {
+      toastEl.textContent = msg;
+      toastEl.style.display = "block";
+      clearTimeout(toastEl._t);
+      toastEl._t = setTimeout(() => { toastEl.style.display = "none"; }, 4000);
+    }
 
-            <!-- Direita: Data/Hora HUD + Botões Rápidos (HUD Toggle, Ajuda) -->
-            <div class="flex items-center gap-2 pointer-events-auto">
-                <!-- Data e Hora em Tempo Real -->
-                <div id="hudClockBox" class="hud-glass px-3.5 py-1.5 rounded-2xl text-right">
-                    <div id="hudTime" class="font-mono font-bold text-base sm:text-lg leading-tight text-white">00:00:00</div>
-                    <div id="hudDate" class="font-mono text-[11px] text-zinc-400 leading-tight">00/00/2026</div>
-                </div>
-
-                <!-- Botão Alternar Visibilidade do HUD -->
-                <button onclick="toggleHudOverlay()" id="btnToggleHud" title="Ocultar/Mostrar Informações na Tela" class="hud-glass p-3 rounded-2xl text-zinc-200 hover:bg-zinc-800/80 active:scale-95 transition">
-                    <i id="iconHudEye" class="ph ph-eye text-xl"></i>
-                </button>
-
-                <!-- Botão Ajuda / Configurações -->
-                <button onclick="toggleModal('helpModal')" title="Ajuda e Configurações" class="hud-glass p-3 rounded-2xl text-zinc-200 hover:bg-zinc-800/80 active:scale-95 transition">
-                    <i class="ph ph-gear text-xl"></i>
-                </button>
-            </div>
-        </div>
-
-        <!-- ==================== HUD VELOCÍMETRO GPS (CANTO INFERIOR ESQUERDO) ==================== -->
-        <div id="hudSpeedBox" class="absolute bottom-28 sm:bottom-6 left-3 sm:left-5 z-20 pointer-events-none transition-opacity duration-200">
-            <div class="hud-glass px-4 py-2.5 rounded-2xl flex items-baseline gap-2 shadow-lg">
-                <span id="gpsSpeedValue" class="font-mono font-extrabold text-3xl sm:text-4xl text-amber-400 tracking-tight">--</span>
-                <div class="flex flex-col">
-                    <span class="text-[11px] font-bold uppercase tracking-wider text-zinc-400">km/h</span>
-                    <span id="gpsStatusLabel" class="text-[10px] text-zinc-500 flex items-center gap-1">
-                        <i class="ph-fill ph-navigation-arrow"></i> GPS
-                    </span>
-                </div>
-            </div>
-        </div>
-
-        <!-- ==================== NOTIFICAÇÃO TOAST FLUTUANTE ==================== -->
-        <div id="toastContainer" class="absolute top-20 left-1/2 -translate-x-1/2 z-40 pointer-events-none flex flex-col items-center gap-2 w-11/12 max-w-md"></div>
-
-        <!-- ==================== BARRA DE CONTROLES PRINCIPAIS (INFERIOR) ==================== -->
-        <div class="absolute bottom-0 inset-x-0 p-3 sm:p-5 bg-gradient-to-t from-black/95 via-black/75 to-transparent z-30">
-            <div class="max-w-2xl mx-auto flex items-center justify-between gap-2 sm:gap-4">
-                
-                <!-- Grupo Esquerdo: Microfone & Trocar Câmera -->
-                <div class="flex items-center gap-2 sm:gap-3">
-                    <!-- Botão Mutar / Desmutar Microfone -->
-                    <button id="btnToggleMic" onclick="toggleMicrophone()" class="hud-glass w-14 h-14 sm:w-16 sm:h-16 rounded-2xl flex flex-col items-center justify-center gap-0.5 text-white active:scale-95 transition" title="Microfone">
-                        <i id="iconMic" class="ph-fill ph-microphone text-2xl text-emerald-400"></i>
-                        <span id="labelMic" class="text-[10px] font-semibold text-zinc-300">Áudio ON</span>
-                    </button>
-
-                    <!-- Botão Alternar Câmera (Traseira / Frontal) -->
-                    <button id="btnSwitchCam" onclick="switchCamera()" class="hud-glass w-14 h-14 sm:w-16 sm:h-16 rounded-2xl flex flex-col items-center justify-center gap-0.5 text-white active:scale-95 transition" title="Alternar Câmera">
-                        <i class="ph ph-camera-rotate text-2xl text-zinc-200"></i>
-                        <span class="text-[10px] font-semibold text-zinc-300">Câmera</span>
-                    </button>
-                </div>
-
-                <!-- Centro: BOTÃO GIGANTE GRAVAR / PARAR -->
-                <button id="btnRecordMain" onclick="toggleRecording()" class="relative group flex items-center justify-center w-20 h-20 sm:w-22 sm:h-22 rounded-full bg-zinc-900/90 border-4 border-white/90 shadow-2xl active:scale-90 transition-all duration-150" aria-label="Gravar ou Parar">
-                    <div id="recordInnerShape" class="w-14 h-14 rounded-full bg-red-600 group-hover:bg-red-500 transition-all duration-200 flex items-center justify-center shadow-inner">
-                        <i id="recordBtnIcon" class="ph-fill ph-record text-2xl text-white opacity-0"></i>
-                    </div>
-                </button>
-
-                <!-- Grupo Direito: Qualidade Rápida & Vídeos Salvos -->
-                <div class="flex items-center gap-2 sm:gap-3">
-                    <!-- Botão Alternar Qualidade 720p/480p -->
-                    <button id="btnQualityToggle" onclick="cycleQuality()" class="hud-glass w-14 h-14 sm:w-16 sm:h-16 rounded-2xl flex flex-col items-center justify-center gap-0.5 text-white active:scale-95 transition" title="Qualidade do Vídeo">
-                        <span id="btnQualityLabel" class="font-mono font-bold text-sm text-amber-400">720p</span>
-                        <span class="text-[10px] font-semibold text-zinc-300">Qualid.</span>
-                    </button>
-
-                    <!-- Botão Gaveta de Vídeos Gravados na Sessão -->
-                    <button onclick="toggleModal('videosModal')" class="relative hud-glass w-14 h-14 sm:w-16 sm:h-16 rounded-2xl flex flex-col items-center justify-center gap-0.5 text-white active:scale-95 transition" title="Vídeos Gravados">
-                        <i class="ph-fill ph-folder-open text-2xl text-sky-400"></i>
-                        <span class="text-[10px] font-semibold text-zinc-300">Vídeos</span>
-                        <!-- Contador de vídeos na sessão -->
-                        <span id="videoCountBadge" class="hidden absolute -top-1.5 -right-1.5 w-6 h-6 rounded-full bg-sky-500 text-zinc-950 font-extrabold text-xs flex items-center justify-center shadow-md">0</span>
-                    </button>
-                </div>
-
-            </div>
-        </div>
-    </main>
-
-    <!-- ==================== MODAL: VÍDEOS GRAVADOS NA SESSÃO ==================== -->
-    <div id="videosModal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
-        <div class="bg-zinc-900 border border-zinc-800 w-full max-w-lg rounded-t-3xl sm:rounded-3xl max-h-[85dvh] flex flex-col shadow-2xl overflow-hidden">
-            <!-- Cabeçalho -->
-            <div class="p-4 sm:p-5 border-b border-zinc-800 flex items-center justify-between">
-                <div class="flex items-center gap-2.5">
-                    <div class="w-10 h-10 rounded-xl bg-sky-500/15 text-sky-400 flex items-center justify-center">
-                        <i class="ph-fill ph-film-slate text-xl"></i>
-                    </div>
-                    <div>
-                        <h3 class="font-bold text-lg text-white leading-tight">Vídeos desta Viagem</h3>
-                        <p class="text-xs text-zinc-400">Salvos na pasta Downloads do celular</p>
-                    </div>
-                </div>
-                <button onclick="toggleModal('videosModal')" class="p-2.5 rounded-xl bg-zinc-800 text-zinc-300 hover:text-white active:scale-95">
-                    <i class="ph ph-x text-xl"></i>
-                </button>
-            </div>
-
-            <!-- Lista de Vídeos -->
-            <div id="videosListContainer" class="p-4 overflow-y-auto space-y-3 flex-1 no-scrollbar">
-                <!-- Estado vazio -->
-                <div id="emptyVideosState" class="py-10 text-center text-zinc-500">
-                    <i class="ph ph-video-camera-slash text-4xl mb-2 block mx-auto opacity-60"></i>
-                    <p class="text-sm font-medium text-zinc-400">Nenhum vídeo gravado ainda.</p>
-                    <p class="text-xs mt-1">Toque no botão vermelho para iniciar a gravação da viagem.</p>
-                </div>
-            </div>
-
-            <!-- Rodapé do Modal -->
-            <div class="p-4 bg-zinc-950/60 border-t border-zinc-800 flex items-center justify-between text-xs text-zinc-400">
-                <span>Os arquivos ficam na memória do navegador até você fechar a aba.</span>
-                <button onclick="toggleModal('videosModal')" class="px-4 py-2 rounded-xl bg-zinc-800 text-white font-semibold ml-3">Fechar</button>
-            </div>
-        </div>
-    </div>
-
-    <!-- ==================== MODAL: PLAYER DE REVISÃO RÁPIDA ==================== -->
-    <div id="playerModal" class="hidden fixed inset-0 z-50 bg-black/95 flex flex-col items-center justify-center p-4">
-        <div class="w-full max-w-2xl flex items-center justify-between mb-3">
-            <span id="playerTitle" class="font-mono text-sm text-zinc-300 truncate pr-4">Dashcam_Video.webm</span>
-            <button onclick="closeVideoPlayer()" class="px-4 py-2 rounded-xl bg-zinc-800 text-white font-semibold flex items-center gap-1.5 active:scale-95">
-                <i class="ph ph-x text-lg"></i> Fechar
-            </button>
-        </div>
-        <video id="playbackVideo" controls playsinline class="w-full max-w-2xl max-h-[70dvh] rounded-2xl bg-black border border-zinc-800"></video>
-    </div>
-
-    <!-- ==================== MODAL: CONFIGURAÇÕES E INSTALAÇÃO (ANDROID / A12) ==================== -->
-    <div id="helpModal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
-        <div class="bg-zinc-900 border border-zinc-800 w-full max-w-lg rounded-t-3xl sm:rounded-3xl max-h-[88dvh] flex flex-col shadow-2xl overflow-hidden">
-            <div class="p-4 sm:p-5 border-b border-zinc-800 flex items-center justify-between">
-                <div class="flex items-center gap-2.5">
-                    <div class="w-10 h-10 rounded-xl bg-amber-500/15 text-amber-400 flex items-center justify-center">
-                        <i class="ph-fill ph-sliders-horizontal text-xl"></i>
-                    </div>
-                    <h3 class="font-bold text-lg text-white">Ajustes e Dicas (Samsung A12)</h3>
-                </div>
-                <button onclick="toggleModal('helpModal')" class="p-2.5 rounded-xl bg-zinc-800 text-zinc-300 hover:text-white active:scale-95">
-                    <i class="ph ph-x text-xl"></i>
-                </button>
-            </div>
-
-            <div class="p-5 overflow-y-auto space-y-5 text-sm text-zinc-300 no-scrollbar">
-                
-                <!-- Configurações Rápidas -->
-                <div class="space-y-3 bg-zinc-950/70 p-4 rounded-2xl border border-zinc-800">
-                    <h4 class="font-bold text-white text-xs uppercase tracking-wider text-zinc-400">Preferências de Gravação</h4>
-                    
-                    <div class="flex items-center justify-between">
-                        <div>
-                            <div class="font-semibold text-white">Download Automático</div>
-                            <div class="text-xs text-zinc-400">Baixar vídeo para o celular assim que parar</div>
-                        </div>
-                        <input type="checkbox" id="modalAutoDownloadCheck" checked onchange="document.getElementById('autoDownloadCheck').checked = this.checked" class="w-5 h-5 accent-emerald-500 rounded">
-                    </div>
-
-                    <div class="flex items-center justify-between pt-3 border-t border-zinc-800">
-                        <div>
-                            <div class="font-semibold text-white">Resolução do Vídeo</div>
-                            <div class="text-xs text-zinc-400">720p oferece equilíbrio ideal no Galaxy A12</div>
-                        </div>
-                        <select id="modalQualitySelect" onchange="syncQuality(this.value)" class="bg-zinc-800 text-white text-xs font-bold rounded-xl px-3 py-2 border border-zinc-700">
-                            <option value="720p">720p (HD)</option>
-                            <option value="480p">480p (Leve)</option>
-                        </select>
-                    </div>
-                </div>
-
-                <!-- Como instalar na tela inicial -->
-                <div class="bg-gradient-to-br from-zinc-800/80 to-zinc-900 p-4 rounded-2xl border border-zinc-700/60 space-y-2.5">
-                    <div class="flex items-center gap-2 text-amber-400 font-bold">
-                        <i class="ph-fill ph-device-mobile text-xl"></i>
-                        <span>Como instalar como App no Samsung A12</span>
-                    </div>
-                    <p class="text-xs text-zinc-300 leading-relaxed">
-                        Para abrir em tela cheia sem a barra do navegador e com acesso rápido no carro:
-                    </p>
-                    <ol class="text-xs text-zinc-300 space-y-1.5 list-decimal list-inside bg-zinc-950/60 p-3 rounded-xl">
-                        <li>Abra esta página no <strong>Google Chrome</strong> do seu celular.</li>
-                        <li>Toque nos <strong>três pontinhos (⋮)</strong> no canto superior direito.</li>
-                        <li>Selecione <strong>"Adicionar à tela inicial"</strong> ou <strong>"Instalar aplicativo"</strong>.</li>
-                        <li>Confirme em <strong>Adicionar</strong>. O ícone aparecerá junto aos seus aplicativos!</li>
-                    </ol>
-                </div>
-
-                <!-- Dicas de Uso no Carro -->
-                <div class="space-y-2">
-                    <h4 class="font-bold text-white text-xs uppercase tracking-wider text-zinc-400">Dicas para Viagens</h4>
-                    <ul class="text-xs text-zinc-400 space-y-2">
-                        <li class="flex items-start gap-2">
-                            <i class="ph-fill ph-battery-charging text-emerald-400 text-base shrink-0 mt-0.5"></i>
-                            <span><strong>Carregador Veicular:</strong> Gravar vídeo com tela ligada consome bateria. Mantenha o celular conectado ao carregador USB do carro em viagens longas.</span>
-                        </li>
-                        <li class="flex items-start gap-2">
-                            <i class="ph-fill ph-sun-dim text-amber-400 text-base shrink-0 mt-0.5"></i>
-                            <span><strong>Evite Superaquecimento:</strong> Se o painel pegar muito sol direto, use o suporte próximo à saída do ar-condicionado ou reduza o brilho da tela.</span>
-                        </li>
-                        <li class="flex items-start gap-2">
-                            <i class="ph-fill ph-hard-drives text-sky-400 text-base shrink-0 mt-0.5"></i>
-                            <span><strong>Armazenamento:</strong> 10 minutos em 720p ocupam cerca de 120 MB a 180 MB na pasta <em>Downloads</em> do seu Galaxy A12.</span>
-                        </li>
-                    </ul>
-                </div>
-
-            </div>
-
-            <div class="p-4 border-t border-zinc-800">
-                <button onclick="toggleModal('helpModal')" class="w-full py-3 rounded-xl bg-white text-zinc-950 font-bold active:scale-95 transition">
-                    Entendi, Voltar
-                </button>
-            </div>
-        </div>
-    </div>
-
-    <!-- ==================== LÓGICA JAVASCRIPT ==================== -->
-    <script>
-        // --- ESTADO GLOBAL DA APLICAÇÃO ---
-        let mediaStream = null;
-        let mediaRecorder = null;
-        let recordedChunks = [];
-        let sessionVideos = []; // Armazena metadados e URLs dos vídeos gravados na sessão
-        
-        let isRecording = false;
-        let isMicMuted = false;
-        let currentFacingMode = 'environment'; // 'environment' = câmera traseira, 'user' = frontal
-        let currentQuality = '720p'; // '720p' ou '480p'
-        let isHudVisible = true;
-        
-        let recordingStartTime = 0;
-        let timerInterval = null;
-        let clockInterval = null;
-        let wakeLockSentinel = null;
-        let gpsWatchId = null;
-
-        // Referências de Elementos DOM
-        const videoElement = document.getElementById('cameraPreview');
-        const startScreen = document.getElementById('startScreen');
-        const cameraErrorState = document.getElementById('cameraErrorState');
-        const cameraErrorMsg = document.getElementById('cameraErrorMsg');
-
-        // --- INICIALIZAÇÃO ---
-        async function initApp() {
-            startScreen.classList.add('hidden');
-            startClock();
-            requestWakeLock();
-            initGPS();
-            await startCameraStream();
+    async function iniciarCamera() {
+      if (streamAtual) {
+        streamAtual.getTracks().forEach(t => t.stop());
+        streamAtual = null;
+      }
+      const alt = cfg.resolucao === "480" ? 480 : 720;
+      const larg = cfg.resolucao === "480" ? 854 : 1280;
+      const constraintsPreferidas = {
+        video: {
+          facingMode: usandoTraseira ? { ideal: "environment" } : "user",
+          width: { ideal: larg },
+          height: { ideal: alt }
+        },
+        audio: cfg.audio
+      };
+      try {
+        streamAtual = await navigator.mediaDevices.getUserMedia(constraintsPreferidas);
+      } catch (e1) {
+        try {
+          streamAtual = await navigator.mediaDevices.getUserMedia({ video: true, audio: cfg.audio });
+        } catch (e2) {
+          avisar("Erro na câmera: " + e2.name);
+          return;
         }
+      }
+      videoEl.srcObject = streamAtual;
+      try { await videoEl.play(); } catch (_) {}
+    }
 
-        // --- GERENCIAMENTO DE CÂMERA (MEDIASTREAM) ---
-        async function startCameraStream() {
-            // Para qualquer stream anterior antes de abrir um novo
-            if (mediaStream) {
-                mediaStream.getTracks().forEach(track => track.stop());
-            }
+    function nomeArquivoBloco() {
+      const d = new Date();
+      const pad = n => String(n).padStart(2, "0");
+      return `VileCam_${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}_${pad(d.getHours())}-${pad(d.getMinutes())}-${pad(d.getSeconds())}.webm`;
+    }
 
-            cameraErrorState.classList.add('hidden');
+    function baixarLocal(blob, fileName) {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = fileName;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+    }
 
-            // Configurações otimizadas para Samsung Galaxy A12 (720p 30fps ou 480p 30fps)
-            const videoConstraints = currentQuality === '720p' 
-                ? {
-                    facingMode: { ideal: currentFacingMode },
-                    width: { ideal: 1280, max: 1280 },
-                    height: { ideal: 720, max: 720 },
-                    frameRate: { ideal: 30, max: 30 }
-                }
-                : {
-                    facingMode: { ideal: currentFacingMode },
-                    width: { ideal: 854, max: 854 },
-                    height: { ideal: 480, max: 480 },
-                    frameRate: { ideal: 30, max: 30 }
-                };
-
-            try {
-                mediaStream = await navigator.mediaDevices.getUserMedia({
-                    video: videoConstraints,
-                    audio: {
-                        echoCancellation: true,
-                        noiseSuppression: true
-                    }
-                });
-
-                // Aplica estado atual do microfone
-                applyMicState();
-
-                // Conecta ao elemento <video>
-                videoElement.srcObject = mediaStream;
-                
-                // Espelha visualização apenas se for câmera frontal
-                if (currentFacingMode === 'user') {
-                    videoElement.style.transform = 'scaleX(-1)';
-                } else {
-                    videoElement.style.transform = 'scaleX(1)';
-                }
-
-                showToast(`Câmera ${currentFacingMode === 'environment' ? 'Traseira' : 'Frontal'} (${currentQuality}) ativa`, 'success');
-            } catch (err) {
-                console.error('Erro ao acessar câmera:', err);
-                cameraErrorState.classList.remove('hidden');
-                if (err.name === 'NotAllowedError') {
-                    cameraErrorMsg.textContent = 'Permissão de câmera ou microfone negada. Libere o acesso no cadeado ao lado do endereço do site.';
-                } else {
-                    cameraErrorMsg.textContent = `Não foi possível iniciar a câmera (${err.message}).`;
-                }
-            }
+    async function enviarParaDrive(blob, fileName) {
+      if (!cfg.scriptUrl) {
+        cloudStatus.textContent = "Drive: sem URL";
+        return;
+      }
+      cloudStatus.textContent = "Drive: enviando...";
+      const reader = new FileReader();
+      reader.onloadend = async () => {
+        try {
+          const base64 = reader.result.split(",")[1];
+          await fetch(cfg.scriptUrl, {
+            method: "POST",
+            mode: "no-cors",
+            headers: { "Content-Type": "text/plain;charset=utf-8" },
+            body: JSON.stringify({
+              fileName: fileName,
+              mimeType: blob.type || "video/webm",
+              base64: base64
+            })
+          });
+          cloudStatus.textContent = "Drive: enviado ✔";
+          avisar("Bloco enviado para VileCam_Gravacoes!");
+        } catch (err) {
+          cloudStatus.textContent = "Drive: falha no envio";
+          avisar("Falha ao enviar para o Drive.");
         }
+      };
+      reader.readAsDataURL(blob);
+    }
 
-        // Alternar entre câmera traseira e frontal
-        async function switchCamera() {
-            if (isRecording) {
-                showToast('Pare a gravação antes de trocar a câmera', 'warning');
-                return;
-            }
-            currentFacingMode = currentFacingMode === 'environment' ? 'user' : 'environment';
-            await startCameraStream();
+    function processarBlocoGravado() {
+      if (!chunks.length) return;
+      const mime = mediaRecorder && mediaRecorder.mimeType ? mediaRecorder.mimeType : "video/webm";
+      const blob = new Blob(chunks, { type: mime });
+      chunks = [];
+      const fileName = nomeArquivoBloco();
+
+      if (cfg.salvarLocal) baixarLocal(blob, fileName);
+      if (cfg.enviarDrive) enviarParaDrive(blob, fileName);
+    }
+
+    function iniciarGravadorBloco() {
+      chunks = [];
+      const opcoes = MediaRecorder.isTypeSupported("video/webm;codecs=vp8")
+        ? { mimeType: "video/webm;codecs=vp8", videoBitsPerSecond: 1500000 }
+        : { videoBitsPerSecond: 1500000 };
+
+      mediaRecorder = new MediaRecorder(streamAtual, opcoes);
+      mediaRecorder.ondataavailable = e => { if (e.data && e.data.size > 0) chunks.push(e.data); };
+      mediaRecorder.onstop = () => {
+        processarBlocoGravado();
+        if (gravando) iniciarGravadorBloco();
+      };
+      mediaRecorder.start(1000);
+    }
+
+    async function alternarGravacao() {
+      if (!streamAtual || !streamAtual.active) {
+        await iniciarCamera();
+        if (!streamAtual) {
+          avisar("Câmera não está pronta.");
+          return;
         }
+      }
 
-        // Sincronizar seletor de qualidade
-        async function syncQuality(newQuality) {
-            if (isRecording) {
-                showToast('Pare a gravação para mudar a qualidade', 'warning');
-                return;
-            }
-            currentQuality = newQuality;
-            document.getElementById('initialQualitySelect').value = newQuality;
-            document.getElementById('modalQualitySelect').value = newQuality;
-            document.getElementById('btnQualityLabel').textContent = newQuality;
-            document.getElementById('qualityBadgeText').textContent = newQuality;
+      if (!gravando) {
+        gravando = true;
+        segundos = 0;
+        btnRec.textContent = "■ Parar Gravação";
+        btnRec.classList.add("ativo");
+        statusRecEl.classList.add("recording");
+        iniciarGravadorBloco();
 
-            if (!startScreen.classList.contains('hidden')) return;
-            await startCameraStream();
+        intervaloTimer = setInterval(() => {
+          segundos++;
+          const m = String(Math.floor(segundos / 60)).padStart(2, "0");
+          const s = String(segundos % 60).padStart(2, "0");
+          timerEl.textContent = `${m}:${s}`;
+        }, 1000);
+
+        intervaloBloco = setInterval(() => {
+          if (mediaRecorder && mediaRecorder.state === "recording") {
+            mediaRecorder.stop();
+          }
+        }, cfg.blocoMs);
+
+        if ("wakeLock" in navigator) {
+          try { wakeLock = await navigator.wakeLock.request("screen"); } catch (_) {}
         }
-
-        // Alternar qualidade pelo botão rápido
-        function cycleQuality() {
-            const next = currentQuality === '720p' ? '480p' : '720p';
-            syncQuality(next);
+      } else {
+        gravando = false;
+        clearInterval(intervaloTimer);
+        clearInterval(intervaloBloco);
+        btnRec.textContent = "● Iniciar Gravação";
+        btnRec.classList.remove("ativo");
+        statusRecEl.classList.remove("recording");
+        if (mediaRecorder && mediaRecorder.state === "recording") {
+          mediaRecorder.stop();
         }
-
-        // --- CONTROLE DE MICROFONE ---
-        function toggleMicrophone() {
-            isMicMuted = !isMicMuted;
-            applyMicState();
-            showToast(isMicMuted ? 'Microfone mutado' : 'Microfone ativado', 'info');
+        if (wakeLock) {
+          try { await wakeLock.release(); wakeLock = null; } catch (_) {}
         }
+      }
+    }
 
-        function applyMicState() {
-            if (mediaStream) {
-                mediaStream.getAudioTracks().forEach(track => {
-                    track.enabled = !isMicMuted;
-                });
-            }
-            const iconMic = document.getElementById('iconMic');
-            const labelMic = document.getElementById('labelMic');
-            if (isMicMuted) {
-                iconMic.className = 'ph-fill ph-microphone-slash text-2xl text-red-400';
-                labelMic.textContent = 'Mudo';
-                labelMic.classList.add('text-red-300');
-            } else {
-                iconMic.className = 'ph-fill ph-microphone text-2xl text-emerald-400';
-                labelMic.textContent = 'Áudio ON';
-                labelMic.classList.remove('text-red-300');
-            }
-        }
+    btnRec.addEventListener("click", alternarGravacao);
+    btnCam.addEventListener("click", () => {
+      if (gravando) { avisar("Pare a gravação antes de trocar a câmera."); return; }
+      usandoTraseira = !usandoTraseira;
+      iniciarCamera();
+    });
 
-        // --- GRAVAÇÃO DE VÍDEO (MEDIARECORDER) ---
-        function toggleRecording() {
-            if (isRecording) {
-                stopRecording();
-            } else {
-                startRecording();
-            }
-        }
+    btnConfig.addEventListener("click", () => {
+      document.getElementById("inpScriptUrl").value = cfg.scriptUrl;
+      document.getElementById("selBloco").value = String(cfg.blocoMs);
+      document.getElementById("selRes").value = cfg.resolucao;
+      document.getElementById("chkDrive").checked = cfg.enviarDrive;
+      document.getElementById("chkLocal").checked = cfg.salvarLocal;
+      document.getElementById("chkAudio").checked = cfg.audio;
+      modalConfig.classList.add("aberto");
+    });
 
-        function getSupportedMimeType() {
-            // Prioriza formatos hardware-accelerated no Android Chrome (VP8/H264)
-            const types = [
-                'video/webm;codecs=vp8,opus',
-                'video/webm;codecs=h264,opus',
-                'video/mp4',
-                'video/webm'
-            ];
-            for (const type of types) {
-                if (MediaRecorder.isTypeSupported(type)) {
-                    return type;
-                }
-            }
-            return '';
-        }
+    document.getElementById("btnFechar").addEventListener("click", () => modalConfig.classList.remove("aberto"));
 
-        function startRecording() {
-            if (!mediaStream) {
-                showToast('Câmera não está pronta', 'warning');
-                return;
-            }
+    document.getElementById("btnSalvarCfg").addEventListener("click", () => {
+      cfg.scriptUrl = document.getElementById("inpScriptUrl").value.trim();
+      cfg.blocoMs = Number(document.getElementById("selBloco").value);
+      cfg.resolucao = document.getElementById("selRes").value;
+      cfg.enviarDrive = document.getElementById("chkDrive").checked;
+      cfg.salvarLocal = document.getElementById("chkLocal").checked;
+      cfg.audio = document.getElementById("chkAudio").checked;
 
-            recordedChunks = [];
-            const mimeType = getSupportedMimeType();
-            
-            // Bitrate otimizado para Galaxy A12: ~2.5 Mbps em 720p, ~1.2 Mbps em 480p
-            const videoBitsPerSecond = currentQuality === '720p' ? 2500000 : 1200000;
+      localStorage.setItem("vc_scriptUrl", cfg.scriptUrl);
+      localStorage.setItem("vc_blocoMs", String(cfg.blocoMs));
+      localStorage.setItem("vc_resolucao", cfg.resolucao);
+      localStorage.setItem("vc_enviarDrive", String(cfg.enviarDrive));
+      localStorage.setItem("vc_salvarLocal", String(cfg.salvarLocal));
+      localStorage.setItem("vc_audio", String(cfg.audio));
 
-            const options = { videoBitsPerSecond };
-            if (mimeType) options.mimeType = mimeType;
+      modalConfig.classList.remove("aberto");
+      avisar("Configurações salvas!");
+      if (!gravando) iniciarCamera();
+    });
 
-            try {
-                mediaRecorder = new MediaRecorder(mediaStream, options);
-            } catch (e) {
-                // Fallback sem opções extras se o navegador rejeitar bitrate/codec
-                mediaRecorder = new MediaRecorder(mediaStream);
-            }
+    if ("geolocation" in navigator) {
+      navigator.geolocation.watchPosition(
+        pos => {
+          const kmh = pos.coords.speed ? Math.round(pos.coords.speed * 3.6) : 0;
+          velBadge.textContent = `${kmh} km/h`;
+        },
+        () => {},
+        { enableHighAccuracy: true }
+      );
+    }
 
-            mediaRecorder.ondataavailable = (event) => {
-                if (event.data && event.data.size > 0) {
-                    recordedChunks.push(event.data);
-                }
-            };
-
-            mediaRecorder.onstop = handleRecordingStopped;
-
-            // Coleta chunks a cada 1 segundo para evitar acúmulo brusco na RAM do celular
-            mediaRecorder.start(1000);
-            isRecording = true;
-            updateRecordingUI(true);
-            startRecTimer();
-            requestWakeLock(); // Garante tela ligada ao iniciar gravação
-            showToast('Gravação da viagem iniciada', 'recording');
-        }
-
-        function stopRecording() {
-            if (mediaRecorder && mediaRecorder.state !== 'inactive') {
-                mediaRecorder.stop();
-            }
-            isRecording = false;
-            updateRecordingUI(false);
-            stopRecTimer();
-        }
-
-        function handleRecordingStopped() {
-            const mimeType = mediaRecorder.mimeType || 'video/webm';
-            const extension = mimeType.includes('mp4') ? 'mp4' : 'webm';
-            const blob = new Blob(recordedChunks, { type: mimeType });
-            const url = URL.createObjectURL(blob);
-            
-            const now = new Date();
-            const fileName = formatVideoFileName(now, extension);
-            const durationStr = document.getElementById('recTimer').textContent;
-            const sizeMB = (blob.size / (1024 * 1024)).toFixed(1);
-
-            const videoItem = {
-                id: Date.now(),
-                name: fileName,
-                url: url,
-                size: `${sizeMB} MB`,
-                duration: durationStr,
-                time: now.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
-            };
-
-            sessionVideos.unshift(videoItem);
-            renderVideosList();
-
-            // Reseta cronômetro visual
-            document.getElementById('recTimer').textContent = '00:00';
-
-            // Verifica se download automático está ativado
-            const autoDownload = document.getElementById('autoDownloadCheck').checked;
-            if (autoDownload) {
-                triggerDownload(videoItem.url, videoItem.name);
-                showToast(`Vídeo salvo: ${fileName}`, 'success');
-            } else {
-                showToast('Vídeo pronto! Abra a pasta Vídeos para baixar.', 'info');
-            }
-        }
-
-        function formatVideoFileName(dateObj, ext) {
-            const pad = (n) => String(n).padStart(2, '0');
-            const yyyy = dateObj.getFullYear();
-            const mm = pad(dateObj.getMonth() + 1);
-            const dd = pad(dateObj.getDate());
-            const hh = pad(dateObj.getHours());
-            const min = pad(dateObj.getMinutes());
-            const ss = pad(dateObj.getSeconds());
-            return `Dashcam_${yyyy}-${mm}-${dd}_${hh}-${min}-${ss}.${ext}`;
-        }
-
-        function triggerDownload(url, filename) {
-            const a = document.createElement('a');
-            a.style.display = 'none';
-            a.href = url;
-            a.download = filename;
-            document.body.appendChild(a);
-            a.click();
-            setTimeout(() => {
-                document.body.removeChild(a);
-            }, 200);
-        }
-
-        // --- ATUALIZAÇÃO VISUAL DA GRAVAÇÃO ---
-        function updateRecordingUI(recording) {
-            const recDot = document.getElementById('recDot');
-            const recStatusText = document.getElementById('recStatusText');
-            const recordInnerShape = document.getElementById('recordInnerShape');
-            const btnRecordMain = document.getElementById('btnRecordMain');
-
-            if (recording) {
-                recDot.className = 'w-3 h-3 rounded-full bg-red-500 animate-pulse-fast shadow-[0_0_10px_#ef4444]';
-                recStatusText.textContent = 'REC';
-                recStatusText.className = 'font-mono font-extrabold text-sm tracking-wider text-red-400';
-                
-                // Transforma círculo vermelho em quadrado de Stop
-                recordInnerShape.className = 'w-8 h-8 rounded-lg bg-red-600 transition-all duration-200 shadow-inner';
-                btnRecordMain.classList.add('border-red-500');
-                btnRecordMain.classList.remove('border-white/90');
-            } else {
-                recDot.className = 'w-3 h-3 rounded-full bg-zinc-500';
-                recStatusText.textContent = 'PRONTO';
-                recStatusText.className = 'font-mono font-bold text-sm tracking-wider text-zinc-300';
-                
-                // Volta para círculo grande de Gravar
-                recordInnerShape.className = 'w-14 h-14 rounded-full bg-red-600 group-hover:bg-red-500 transition-all duration-200 shadow-inner';
-                btnRecordMain.classList.remove('border-red-500');
-                btnRecordMain.classList.add('border-white/90');
-            }
-        }
-
-        // --- CRONÔMETRO E RELÓGIO HUD ---
-        function startRecTimer() {
-            recordingStartTime = Date.now();
-            const timerEl = document.getElementById('recTimer');
-            timerInterval = setInterval(() => {
-                const elapsedSec = Math.floor((Date.now() - recordingStartTime) / 1000);
-                const mins = String(Math.floor(elapsedSec / 60)).padStart(2, '0');
-                const secs = String(elapsedSec % 60).padStart(2, '0');
-                timerEl.textContent = `${mins}:${secs}`;
-            }, 500);
-        }
-
-        function stopRecTimer() {
-            clearInterval(timerInterval);
-        }
-
-        function startClock() {
-            const updateClock = () => {
-                const now = new Date();
-                document.getElementById('hudTime').textContent = now.toLocaleTimeString('pt-BR');
-                document.getElementById('hudDate').textContent = now.toLocaleDateString('pt-BR');
-            };
-            updateClock();
-            clockInterval = setInterval(updateClock, 1000);
-        }
-
-        // --- VELOCÍMETRO GPS ---
-        function initGPS() {
-            if (!('geolocation' in navigator)) {
-                document.getElementById('gpsStatusLabel').textContent = 'Sem GPS';
-                return;
-            }
-
-            gpsWatchId = navigator.geolocation.watchPosition(
-                (position) => {
-                    const speedMs = position.coords.speed; // metros por segundo
-                    const speedEl = document.getElementById('gpsSpeedValue');
-                    const statusEl = document.getElementById('gpsStatusLabel');
-
-                    if (speedMs !== null && speedMs >= 0) {
-                        const kmh = Math.round(speedMs * 3.6);
-                        speedEl.textContent = kmh;
-                    } else {
-                        speedEl.textContent = '0';
-                    }
-                    statusEl.innerHTML = '<i class="ph-fill ph-navigation-arrow text-emerald-400"></i> GPS OK';
-                },
-                (err) => {
-                    console.warn('GPS indisponível:', err.message);
-                    document.getElementById('gpsSpeedValue').textContent = '--';
-                    document.getElementById('gpsStatusLabel').textContent = 'GPS Off';
-                },
-                {
-                    enableHighAccuracy: true,
-                    maximumAge: 2000,
-                    timeout: 10000
-                }
-            );
-        }
-
-        // --- SCREEN WAKE LOCK API (MANTÉM A TELA DO A12 LIGADA) ---
-        async function requestWakeLock() {
-            if ('wakeLock' in navigator) {
-                try {
-                    wakeLockSentinel = await navigator.wakeLock.request('screen');
-                    updateWakeLockUI(true);
-                    
-                    wakeLockSentinel.addEventListener('release', () => {
-                        updateWakeLockUI(false);
-                    });
-                } catch (err) {
-                    console.warn('WakeLock falhou:', err.message);
-                    updateWakeLockUI(false);
-                }
-            }
-        }
-
-        function updateWakeLockUI(active) {
-            const indicator = document.getElementById('wakeLockIndicator');
-            if (!indicator) return;
-            if (active) {
-                indicator.innerHTML = '<i class="ph-fill ph-sun"></i> Tela Ativa';
-                indicator.className = 'flex items-center gap-1 text-emerald-400';
-            } else {
-                indicator.innerHTML = '<i class="ph ph-moon"></i> Tela Normal';
-                indicator.className = 'flex items-center gap-1 text-zinc-400';
-            }
-        }
-
-        // Reativa o WakeLock automaticamente se o usuário voltar para a aba
-        document.addEventListener('visibilitychange', async () => {
-            if (document.visibilityState === 'visible' && startScreen.classList.contains('hidden')) {
-                await requestWakeLock();
-            }
-        });
-
-        // --- LISTA DE VÍDEOS E PLAYER ---
-        function renderVideosList() {
-            const container = document.getElementById('videosListContainer');
-            const badge = document.getElementById('videoCountBadge');
-
-            if (sessionVideos.length > 0) {
-                badge.textContent = sessionVideos.length;
-                badge.classList.remove('hidden');
-            } else {
-                badge.classList.add('hidden');
-            }
-
-            if (sessionVideos.length === 0) return;
-
-            container.innerHTML = sessionVideos.map(video => `
-                <div class="bg-zinc-950 border border-zinc-800 rounded-2xl p-3.5 flex items-center justify-between gap-3">
-                    <div class="min-w-0 flex-1">
-                        <div class="font-mono font-bold text-xs sm:text-sm text-white truncate">${video.name}</div>
-                        <div class="flex items-center gap-2.5 text-xs text-zinc-400 mt-1">
-                            <span class="flex items-center gap-1"><i class="ph ph-clock"></i> ${video.duration}</span>
-                            <span>•</span>
-                            <span>${video.size}</span>
-                            <span>•</span>
-                            <span>${video.time}</span>
-                        </div>
-                    </div>
-                    <div class="flex items-center gap-2 shrink-0">
-                        <button onclick="openVideoPlayer('${video.url}', '${video.name}')" class="p-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-white active:scale-95 transition" title="Assistir">
-                            <i class="ph-fill ph-play text-lg"></i>
-                        </button>
-                        <button onclick="triggerDownload('${video.url}', '${video.name}')" class="px-3.5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center gap-1.5 active:scale-95 transition" title="Baixar novamente">
-                            <i class="ph-bold ph-download-simple text-base"></i> Salvar
-                        </button>
-                    </div>
-                </div>
-            `).join('');
-        }
-
-        function openVideoPlayer(url, name) {
-            const playerModal = document.getElementById('playerModal');
-            const playbackVideo = document.getElementById('playbackVideo');
-            document.getElementById('playerTitle').textContent = name;
-            playbackVideo.src = url;
-            playerModal.classList.remove('hidden');
-            playbackVideo.play();
-        }
-
-        function closeVideoPlayer() {
-            const playerModal = document.getElementById('playerModal');
-            const playbackVideo = document.getElementById('playbackVideo');
-            playbackVideo.pause();
-            playbackVideo.src = '';
-            playerModal.classList.add('hidden');
-        }
-
-        // --- CONTROLES DE INTERFACE (HUD & MODAIS) ---
-        function toggleHudOverlay() {
-            isHudVisible = !isHudVisible;
-            const clockBox = document.getElementById('hudClockBox');
-            const speedBox = document.getElementById('hudSpeedBox');
-            const eyeIcon = document.getElementById('iconHudEye');
-
-            if (isHudVisible) {
-                clockBox.classList.remove('opacity-0', 'pointer-events-none');
-                speedBox.classList.remove('opacity-0');
-                eyeIcon.className = 'ph ph-eye text-xl';
-            } else {
-                clockBox.classList.add('opacity-0', 'pointer-events-none');
-                speedBox.classList.add('opacity-0');
-                eyeIcon.className = 'ph ph-eye-slash text-xl text-zinc-400';
-            }
-        }
-
-        function toggleModal(modalId) {
-            const modal = document.getElementById(modalId);
-            modal.classList.toggle('hidden');
-            // Sincroniza checkboxes ao abrir modal de ajuda
-            if (modalId === 'helpModal' && !modal.classList.contains('hidden')) {
-                document.getElementById('modalAutoDownloadCheck').checked = document.getElementById('autoDownloadCheck').checked;
-                document.getElementById('modalQualitySelect').value = currentQuality;
-            }
-        }
-
-        // Sistema de Toast leve (substitui alert())
-        function showToast(message, type = 'info') {
-            const container = document.getElementById('toastContainer');
-            const toast = document.createElement('div');
-            
-            const colors = {
-                success: 'border-emerald-500/40 text-emerald-300',
-                warning: 'border-amber-500/40 text-amber-300',
-                recording: 'border-red-500/50 text-red-300',
-                info: 'border-zinc-700 text-zinc-200'
-            };
-
-            const icons = {
-                success: 'ph-check-circle text-emerald-400',
-                warning: 'ph-warning text-amber-400',
-                recording: 'ph-record text-red-500',
-                info: 'ph-info text-sky-400'
-            };
-
-            toast.className = `hud-glass px-4 py-2.5 rounded-2xl border ${colors[type] || colors.info} text-xs sm:text-sm font-semibold shadow-xl flex items-center gap-2 transition-all duration-300 transform translate-y-0 opacity-100`;
-            toast.innerHTML = `<i class="ph-fill ${icons[type] || icons.info} text-lg shrink-0"></i><span>${message}</span>`;
-
-            container.appendChild(toast);
-
-            setTimeout(() => {
-                toast.classList.add('opacity-0', '-translate-y-2');
-                setTimeout(() => toast.remove(), 300);
-            }, 3000);
-        }
-
-        // Previne fechamento acidental da página durante uma gravação ativa
-        window.addEventListener('beforeunload', (e) => {
-            if (isRecording) {
-                e.preventDefault();
-                e.returnValue = '';
-            }
-        });
-    </script>
+    iniciarCamera();
+  </script>
 </body>
 </html>

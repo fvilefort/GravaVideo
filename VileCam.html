@@ -56,7 +56,7 @@
     .btn-salvar { background: #16a34a; }
     #toast {
       position: fixed; top: 62px; left: 50%; transform: translateX(-50%);
-      background: rgba(15, 23, 42, 0.92); border: 1px solid #38bdf8;
+      background: rgba(15, 23, 42, 0.95); border: 1px solid #38bdf8;
       padding: 8px 14px; border-radius: 10px; font-size: 13px; z-index: 15;
       display: none; text-align: center; max-width: 90%;
     }
@@ -142,8 +142,14 @@
     let intervaloBloco = null;
     let wakeLock = null;
 
+    function limparUrlScript(url) {
+      if (!url) return "";
+      const match = String(url).match(/https:\/\/script\.google\.com\/macros\/s\/[^/]+\/exec/);
+      return match ? match[0] : String(url).trim().replace(/^\[|\]$/g, "");
+    }
+
     const cfg = {
-      scriptUrl: localStorage.getItem("vc_scriptUrl") || "",
+      scriptUrl: limparUrlScript(localStorage.getItem("vc_scriptUrl") || ""),
       blocoMs: Number(localStorage.getItem("vc_blocoMs") || 120000),
       resolucao: localStorage.getItem("vc_resolucao") || "720",
       enviarDrive: localStorage.getItem("vc_enviarDrive") !== "false",
@@ -155,7 +161,7 @@
       toastEl.textContent = msg;
       toastEl.style.display = "block";
       clearTimeout(toastEl._t);
-      toastEl._t = setTimeout(() => { toastEl.style.display = "none"; }, 4000);
+      toastEl._t = setTimeout(() => { toastEl.style.display = "none"; }, 5000);
     }
 
     async function iniciarCamera() {
@@ -205,33 +211,63 @@
     }
 
     async function enviarParaDrive(blob, fileName) {
-      if (!cfg.scriptUrl) {
-        cloudStatus.textContent = "Drive: sem URL";
+      const urlFinal = limparUrlScript(cfg.scriptUrl);
+      if (!urlFinal || !urlFinal.endsWith("/exec")) {
+        cloudStatus.textContent = "Drive: URL inválida";
+        avisar("Configure uma URL válida do Apps Script terminada em /exec.");
         return;
       }
+
       cloudStatus.textContent = "Drive: enviando...";
-      const reader = new FileReader();
-      reader.onloadend = async () => {
+
+      const base64 = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+          const partes = String(reader.result || "").split(",");
+          resolve(partes.length > 1 ? partes[1] : "");
+        };
+        reader.onerror = () => reject(new Error("Falha ao ler o vídeo em base64."));
+        reader.readAsDataURL(blob);
+      });
+
+      if (!base64) {
+        cloudStatus.textContent = "Drive: vídeo vazio";
+        avisar("Não foi possível converter o vídeo para envio.");
+        return;
+      }
+
+      try {
+        const resp = await fetch(urlFinal, {
+          method: "POST",
+          headers: { "Content-Type": "text/plain;charset=utf-8" },
+          body: JSON.stringify({
+            fileName: fileName,
+            mimeType: blob.type || "video/webm",
+            base64: base64
+          })
+        });
+
+        const texto = await resp.text();
+        let dados = null;
         try {
-          const base64 = reader.result.split(",")[1];
-          await fetch(cfg.scriptUrl, {
-            method: "POST",
-            mode: "no-cors",
-            headers: { "Content-Type": "text/plain;charset=utf-8" },
-            body: JSON.stringify({
-              fileName: fileName,
-              mimeType: blob.type || "video/webm",
-              base64: base64
-            })
-          });
-          cloudStatus.textContent = "Drive: enviado ✔";
-          avisar("Bloco enviado para VileCam_Gravacoes!");
-        } catch (err) {
-          cloudStatus.textContent = "Drive: falha no envio";
-          avisar("Falha ao enviar para o Drive.");
+          dados = JSON.parse(texto);
+        } catch (_) {
+          cloudStatus.textContent = "Drive: resposta inválida";
+          avisar("O script respondeu fora do padrão JSON. Verifique permissão 'Qualquer pessoa'.");
+          return;
         }
-      };
-      reader.readAsDataURL(blob);
+
+        if (dados && dados.status === "ok") {
+          cloudStatus.textContent = "Drive: enviado ✔";
+          avisar("Enviado para VileCam_Gravacoes: " + (dados.nome || fileName));
+        } else {
+          cloudStatus.textContent = "Drive: erro no script";
+          avisar("Erro no Drive: " + (dados && dados.mensagem ? dados.mensagem : "falha desconhecida"));
+        }
+      } catch (err) {
+        cloudStatus.textContent = "Drive: falha rede/CORS";
+        avisar("Falha ao conectar ao Apps Script: " + (err && err.message ? err.message : "erro de rede"));
+      }
     }
 
     function processarBlocoGravado() {
@@ -329,7 +365,7 @@
     document.getElementById("btnFechar").addEventListener("click", () => modalConfig.classList.remove("aberto"));
 
     document.getElementById("btnSalvarCfg").addEventListener("click", () => {
-      cfg.scriptUrl = document.getElementById("inpScriptUrl").value.trim();
+      cfg.scriptUrl = limparUrlScript(document.getElementById("inpScriptUrl").value);
       cfg.blocoMs = Number(document.getElementById("selBloco").value);
       cfg.resolucao = document.getElementById("selRes").value;
       cfg.enviarDrive = document.getElementById("chkDrive").checked;

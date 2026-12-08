@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>VileCam - Dashcam BR</title>
+  <title>VileCam - Automotivo</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
     body { background: #000; color: #fff; overflow: hidden; height: 100vh; width: 100vw; }
@@ -18,7 +18,7 @@
     }
     .rec-dot {
       display: inline-block; width: 10px; height: 10px; border-radius: 50%;
-      background: #666; margin-right: 6px;
+      background: #666; margin-right: 6px;Câmera
     }
     .recording .rec-dot { background: #ff2e2e; animation: pulse 1s infinite; }
     @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.25; } }
@@ -77,7 +77,10 @@
     <button id="btnConfig">⚙️ Config</button>
     <button id="btnRec">● Iniciar Gravação</button>
     <button id="btnCam">🔄 Câmera</button>
+	Vilefort Consultoria - versão: 4.0.0 - 5 minutos de gravações
   </div>
+  
+  
 
   <div class="modal" id="modalConfig">
     <div class="card">
@@ -87,18 +90,20 @@
         <input type="url" id="inpScriptUrl" placeholder="https://script.google.com/macros/s/.../exec" />
       </div>
       <div class="campo">
-        <label>Duração de cada bloco de vídeo (para subir leve ao Drive):</label>
+        <label>Duração de cada bloco de vídeo:</label>
         <select id="selBloco">
-          <option value="60000">1 minuto (recomendado para 4G)</option>
-          <option value="120000" selected>2 minutos (equilibrado)</option>
-          <option value="180000">3 minutos (ideal no Wi-Fi)</option>
+          <option value="60000">1 minuto (leve para 4G)</option>
+          <option value="120000">2 minutos (padrão)</option>
+          <option value="300000">5 minutos (equilibrado)</option>
+          <option value="600000" selected>10 minutos (blocos longos)</option>
         </select>
       </div>
       <div class="campo">
-        <label>Qualidade de vídeo:</label>
+        <label>Qualidade e nitidez de vídeo:</label>
         <select id="selRes">
-          <option value="480">480p (leve e rápido na nuvem)</option>
-          <option value="720" selected>720p HD (padrão)</option>
+          <option value="480">480p (leve - 2.5 Mbps)</option>
+          <option value="720" selected>720p HD nítido (4.5 Mbps)</option>
+          <option value="1080">1080p Full HD (6 Mbps - mais pesado)</option>
         </select>
       </div>
       <div class="check-row">
@@ -150,7 +155,7 @@
 
     const cfg = {
       scriptUrl: limparUrlScript(localStorage.getItem("vc_scriptUrl") || ""),
-      blocoMs: Number(localStorage.getItem("vc_blocoMs") || 120000),
+      blocoMs: Number(localStorage.getItem("vc_blocoMs") || 600000),
       resolucao: localStorage.getItem("vc_resolucao") || "720",
       enviarDrive: localStorage.getItem("vc_enviarDrive") !== "false",
       salvarLocal: localStorage.getItem("vc_salvarLocal") !== "false",
@@ -169,16 +174,21 @@
         streamAtual.getTracks().forEach(t => t.stop());
         streamAtual = null;
       }
-      const alt = cfg.resolucao === "480" ? 480 : 720;
-      const larg = cfg.resolucao === "480" ? 854 : 1280;
+
+      let larg = 1280, alt = 720;
+      if (cfg.resolucao === "480") { larg = 854; alt = 480; }
+      if (cfg.resolucao === "1080") { larg = 1920; alt = 1080; }
+
       const constraintsPreferidas = {
         video: {
           facingMode: usandoTraseira ? { ideal: "environment" } : "user",
           width: { ideal: larg },
-          height: { ideal: alt }
+          height: { ideal: alt },
+          frameRate: { ideal: 30, max: 30 }
         },
         audio: cfg.audio
       };
+
       try {
         streamAtual = await navigator.mediaDevices.getUserMedia(constraintsPreferidas);
       } catch (e1) {
@@ -189,6 +199,16 @@
           return;
         }
       }
+
+      // Tenta ativar foco contínuo para evitar imagem embaçada em movimento
+      try {
+        const track = streamAtual.getVideoTracks()[0];
+        const caps = track && track.getCapabilities ? track.getCapabilities() : {};
+        if (caps.focusMode && caps.focusMode.includes("continuous")) {
+          await track.applyConstraints({ advanced: [{ focusMode: "continuous" }] });
+        }
+      } catch (_) {}
+
       videoEl.srcObject = streamAtual;
       try { await videoEl.play(); } catch (_) {}
     }
@@ -232,7 +252,8 @@
         return;
       }
 
-      cloudStatus.textContent = "Drive: enviando...";
+      const mb = (blob.size / (1024 * 1024)).toFixed(1);
+      cloudStatus.textContent = `Drive: enviando (${mb} MB)...`;
 
       try {
         const base64 = await blobParaBase64Seguro(blob);
@@ -258,7 +279,7 @@
           dados = JSON.parse(texto);
         } catch (_) {
           cloudStatus.textContent = "Drive: resposta inválida";
-          avisar("Resposta inesperada do Apps Script. Verifique se está implantado como Qualquer pessoa.");
+          avisar("Resposta inesperada do Apps Script (arquivo pode ter excedido o limite de tamanho).");
           return;
         }
 
@@ -270,8 +291,8 @@
           avisar("Erro no Drive: " + (dados && dados.mensagem ? dados.mensagem : "falha desconhecida"));
         }
       } catch (err) {
-        cloudStatus.textContent = "Drive: falha rede/CORS";
-        avisar("Falha ao enviar: " + (err && err.message ? err.message : "erro de rede"));
+        cloudStatus.textContent = "Drive: falha rede/tamanho";
+        avisar("Falha ao enviar (" + mb + " MB): " + (err && err.message ? err.message : "erro de rede"));
       }
     }
 
@@ -288,9 +309,13 @@
 
     function iniciarGravadorBloco() {
       chunks = [];
+      let bitrate = 4500000; // 720p nítido
+      if (cfg.resolucao === "480") bitrate = 2500000;
+      if (cfg.resolucao === "1080") bitrate = 6000000;
+
       const opcoes = MediaRecorder.isTypeSupported("video/webm;codecs=vp8")
-        ? { mimeType: "video/webm;codecs=vp8", videoBitsPerSecond: 1500000 }
-        : { videoBitsPerSecond: 1500000 };
+        ? { mimeType: "video/webm;codecs=vp8", videoBitsPerSecond: bitrate }
+        : { videoBitsPerSecond: bitrate };
 
       mediaRecorder = new MediaRecorder(streamAtual, opcoes);
       mediaRecorder.ondataavailable = e => { if (e.data && e.data.size > 0) chunks.push(e.data); };

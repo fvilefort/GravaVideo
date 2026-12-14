@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>05min-VileCam</title>
+  <title>VileCam 2.0</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
     body { background: #000; color: #fff; overflow: hidden; height: 100vh; width: 100vw; }
@@ -81,7 +81,8 @@
 
   <div class="modal" id="modalConfig">
     <div class="card">
-      <h2>Configurações do VileCam</h2>
+      <h2>Configurações do VileCam 2.0</h2>
+<div class="campo"><label>Chave de acesso ao Drive:</label><input type="password" id="inpKey" autocomplete="off"></div>
       <div class="campo">
         <label>URL do Google Apps Script (termina em /exec):</label>
         <input type="url" id="inpScriptUrl" placeholder="https://script.google.com/macros/s/.../exec" />
@@ -151,6 +152,7 @@
     }
 
     const cfg = {
+      key: localStorage.getItem("vc_key") || "",
       scriptUrl: limparUrlScript(localStorage.getItem("vc_scriptUrl") || ""),
       blocoMs: Number(localStorage.getItem("vc_blocoMs") || 300000),
       resolucao: localStorage.getItem("vc_resolucao") || "720",
@@ -226,96 +228,74 @@
       setTimeout(() => URL.revokeObjectURL(url), 10000);
     }
 
-    async function blobParaBase64Seguro(blob) {
-      const buffer = await blob.arrayBuffer();
-      const bytes = new Uint8Array(buffer);
-      const tamanhoBloco = 0x8000;
-      let binario = "";
-
-      for (let i = 0; i < bytes.length; i += tamanhoBloco) {
-        const pedaco = bytes.subarray(i, i + tamanhoBloco);
-        binario += String.fromCharCode.apply(null, pedaco);
-      }
-
-      return btoa(binario);
+    // Fila persistente: um vídeo por vez, com confirmação do servidor.
+    const dbReady = new Promise((resolve,reject)=>{
+      const r=indexedDB.open("VileCam2",1);
+      r.onupgradeneeded=()=>r.result.createObjectStore("videos",{keyPath:"id"});
+      r.onsuccess=()=>resolve(r.result); r.onerror=()=>reject(r.error);
+    });
+    async function dbOp(mode,fn){
+      const db=await dbReady;
+      return new Promise((resolve,reject)=>{
+        const tx=db.transaction("videos",mode), r=fn(tx.objectStore("videos"));
+        tx.oncomplete=()=>resolve(r.result); tx.onerror=()=>reject(tx.error); tx.onabort=()=>reject(tx.error);
+      });
     }
-
-    async function enviarParaDrive(blob, fileName) {
-      const urlFinal = limparUrlScript(cfg.scriptUrl);
-      if (!urlFinal || !urlFinal.endsWith("/exec")) {
-        cloudStatus.textContent = "Drive: URL inválida";
-        avisar("Configure uma URL válida do Apps Script terminada em /exec.");
-        return;
-      }
-
-      const mb = (blob.size / (1024 * 1024)).toFixed(1);
-      cloudStatus.textContent = `Drive: enviando (${mb} MB)...`;
-
+    const all=()=>dbOp("readonly",s=>s.getAll());
+    const put=v=>dbOp("readwrite",s=>s.put(v));
+    const del=id=>dbOp("readwrite",s=>s.delete(id));
+    const parteBase64=blob=>new Promise((resolve,reject)=>{
+      const r=new FileReader(); r.onload=()=>resolve(String(r.result).split(",")[1]); r.onerror=()=>reject(r.error); r.readAsDataURL(blob);
+    });
+    let enviando=false, retryAt=0, falhas=0;
+    async function post(v,extra){
+      const controller=new AbortController(), timer=setTimeout(()=>controller.abort(),90000);
       try {
-        const base64 = await blobParaBase64Seguro(blob);
-        if (!base64) {
-          cloudStatus.textContent = "Drive: vídeo vazio";
-          avisar("Não foi possível gerar o base64 do vídeo.");
-          return;
+        const resp=await fetch(cfg.scriptUrl,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify({key:cfg.key,id:v.id,total:v.blob.size,name:v.name,mime:v.mime,...extra}),signal:controller.signal});
+        if(!resp.ok) throw Error("HTTP "+resp.status);
+        const d=await resp.json(); if(d.status!=="ok") throw Error(d.mensagem||"Erro do servidor");
+        if(!Number.isSafeInteger(d.offset)||d.offset<0||d.offset>v.blob.size||(!d.done&&d.offset===v.blob.size)) throw Error("Offset inválido");
+        return d;
+      } finally {clearTimeout(timer);}
+    }
+    async function enviarFila(){
+      if(enviando||!cfg.enviarDrive||Date.now()<retryAt) return;
+      enviando=true;
+      try {
+        const fila=(await all()).sort((a,b)=>a.created-b.created);
+        if(!fila.length) return;
+        if(!/^https:\/\/script\.google\.com\/macros\/s\/[^/]+\/exec$/.test(cfg.scriptUrl)||!cfg.key){cloudStatus.textContent="Drive: configure URL/chave";return;}
+        if(!navigator.onLine){cloudStatus.textContent="Drive: offline ("+fila.length+")";return;}
+        for(const v of fila){
+          if(!cfg.enviarDrive) break;
+          let d=await post(v,{action:"status"});
+          while(!d.done){
+            const offset=d.offset;
+            cloudStatus.textContent=`Drive: ${Math.floor(offset/v.blob.size*100)}% (${fila.length} fila)`;
+            const base64=await parteBase64(v.blob.slice(offset,offset+2097152));
+            d=await post(v,{action:"chunk",offset,base64});
+            if(d.offset===offset&&!d.done) throw Error("Servidor não avançou; nova tentativa");
+          }
+          if(d.offset!==v.blob.size||!d.id) throw Error("Confirmação incompleta");
+          await del(v.id); falhas=0; cloudStatus.textContent="Drive: enviado ✔"; avisar("Enviado: "+v.name);
         }
-
-        const resp = await fetch(urlFinal, {
-          method: "POST",
-          headers: { "Content-Type": "text/plain;charset=utf-8" },
-          body: JSON.stringify({
-            fileName: fileName,
-            mimeType: "video/webm",
-            base64: base64
-          })
-        });
-
-		console.log("HTTP Status:", resp.status);
-		console.log("HTTP StatusText:", resp.statusText);
-		console.log("URL resposta:", resp.url);
-
-		if (!resp.ok) {
-			throw new Error(
-			"Erro HTTP: " + resp.status +
-			" - " + resp.statusText
-			);
-		}
-	
-        const texto = await resp.text();
-		console.log("Resposta Google Apps Script:", texto);
-
-		let dados = null;
-        try {
-          dados = JSON.parse(texto);
-        } catch (_) {
-          cloudStatus.textContent = "Drive: resposta inválida";
-          avisar("Resposta inesperada do Apps Script (arquivo pode ter excedido o limite de tamanho).");
-          return;
-        }
-
-        if (dados && dados.status === "ok") {
-          cloudStatus.textContent = "Drive: enviado ✔";
-          avisar("Enviado para VileCam_Gravacoes: " + (dados.nome || fileName));
-        } else {
-          cloudStatus.textContent = "Drive: erro no script";
-          avisar("Erro no Drive: " + (dados && dados.mensagem ? dados.mensagem : "falha desconhecida"));
-        }
-      } catch (err) {
-        cloudStatus.textContent = "Drive: falha rede/tamanho";
-        avisar("Falha ao enviar (" + mb + " MB): " + (err && err.message ? err.message : "erro de rede"));
+      } catch(e){falhas++;retryAt=Date.now()+Math.min(120000,3000*2**Math.min(falhas,6));cloudStatus.textContent="Drive: pendente";avisar("Drive: "+e.message);console.error(e);}
+      finally{enviando=false;}
+    }
+    async function processarBlocoGravado(){
+      if(!chunks.length)return;
+      const mime=(mediaRecorder.mimeType||"video/webm").split(";")[0];
+      const blob=new Blob(chunks,{type:mime}); chunks=[];
+      const name=nomeArquivoBloco().replace(/\.webm$/,mime==="video/mp4"?".mp4":".webm");
+      if(cfg.salvarLocal) baixarLocal(blob,name);
+      if(cfg.enviarDrive){
+        try{await put({id:crypto.randomUUID(),name,mime,blob,created:Date.now()});enviarFila();}
+        catch(e){cloudStatus.textContent="Drive: falha armazenamento";avisar("Fila não salva: "+e.message);if(!cfg.salvarLocal)baixarLocal(blob,name);}
       }
     }
-
-    function processarBlocoGravado() {
-      if (!chunks.length) return;
-      const mime = mediaRecorder && mediaRecorder.mimeType ? mediaRecorder.mimeType : "video/webm";
-      const blob = new Blob(chunks, { type: mime });
-      chunks = [];
-      const fileName = nomeArquivoBloco();
-
-      if (cfg.salvarLocal) baixarLocal(blob, fileName);
-      if (cfg.enviarDrive) enviarParaDrive(blob, fileName);
-    }
-
+    setInterval(enviarFila,5000);
+    window.addEventListener("online",()=>{retryAt=0;enviarFila();});
+    if(navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(()=>{});
     function iniciarGravadorBloco() {
       chunks = [];
       let bitrate = 4500000;
@@ -393,6 +373,7 @@
 
     btnConfig.addEventListener("click", () => {
       document.getElementById("inpScriptUrl").value = cfg.scriptUrl;
+      document.getElementById("inpKey").value = cfg.key;
       document.getElementById("selBloco").value = String(cfg.blocoMs);
       document.getElementById("selRes").value = cfg.resolucao;
       document.getElementById("chkDrive").checked = cfg.enviarDrive;
@@ -405,6 +386,8 @@
 
     document.getElementById("btnSalvarCfg").addEventListener("click", () => {
       cfg.scriptUrl = limparUrlScript(document.getElementById("inpScriptUrl").value);
+      cfg.key = document.getElementById("inpKey").value.trim();
+      localStorage.setItem("vc_key",cfg.key); retryAt=0;
       cfg.blocoMs = Number(document.getElementById("selBloco").value);
       cfg.resolucao = document.getElementById("selRes").value;
       cfg.enviarDrive = document.getElementById("chkDrive").checked;

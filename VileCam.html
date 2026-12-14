@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>VileCam 2.0</title>
+  <title>VileCam 2.1</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
     body { background: #000; color: #fff; overflow: hidden; height: 100vh; width: 100vw; }
@@ -81,7 +81,7 @@
 
   <div class="modal" id="modalConfig">
     <div class="card">
-      <h2>Configurações do VileCam 2.0</h2>
+      <h2>Configurações do VileCam 2.1</h2>
 <div class="campo"><label>Chave de acesso ao Drive:</label><input type="password" id="inpKey" autocomplete="off"></div>
       <div class="campo">
         <label>URL do Google Apps Script (termina em /exec):</label>
@@ -117,6 +117,7 @@
         <label for="chkAudio">Gravar áudio do microfone</label>
       </div>
       <div class="acoes-modal">
+        <button id="btnTeste" type="button">Testar envio ao Drive</button>
         <button id="btnFechar">Cancelar</button>
         <button class="btn-salvar" id="btnSalvarCfg">Salvar</button>
       </div>
@@ -161,11 +162,11 @@
       audio: localStorage.getItem("vc_audio") === "true"
     };
 
-    function avisar(msg) {
+    function avisar(msg, permanente=false) {
       toastEl.textContent = msg;
       toastEl.style.display = "block";
       clearTimeout(toastEl._t);
-      toastEl._t = setTimeout(() => { toastEl.style.display = "none"; }, 5000);
+      if (!permanente) toastEl._t = setTimeout(() => { toastEl.style.display = "none"; }, 5000);
     }
 
     async function iniciarCamera() {
@@ -247,6 +248,12 @@
     const parteBase64=blob=>new Promise((resolve,reject)=>{
       const r=new FileReader(); r.onload=()=>resolve(String(r.result).split(",")[1]); r.onerror=()=>reject(r.error); r.readAsDataURL(blob);
     });
+    function novoId(){
+      const b=crypto.getRandomValues(new Uint8Array(16));
+      b[6]=(b[6]&15)|64; b[8]=(b[8]&63)|128;
+      const x=Array.from(b,n=>n.toString(16).padStart(2,"0")).join("");
+      return x.slice(0,8)+"-"+x.slice(8,12)+"-"+x.slice(12,16)+"-"+x.slice(16,20)+"-"+x.slice(20);
+    }
     let enviando=false, retryAt=0, falhas=0;
     async function post(v,extra){
       const controller=new AbortController(), timer=setTimeout(()=>controller.abort(),90000);
@@ -279,7 +286,7 @@
           if(d.offset!==v.blob.size||!d.id) throw Error("Confirmação incompleta");
           await del(v.id); falhas=0; cloudStatus.textContent="Drive: enviado ✔"; avisar("Enviado: "+v.name);
         }
-      } catch(e){falhas++;retryAt=Date.now()+Math.min(120000,3000*2**Math.min(falhas,6));cloudStatus.textContent="Drive: pendente";avisar("Drive: "+e.message);console.error(e);}
+      } catch(e){falhas++;retryAt=Date.now()+Math.min(120000,3000*2**Math.min(falhas,6));cloudStatus.textContent="Drive: pendente";avisar("Drive: "+e.message,true);console.error(e);}
       finally{enviando=false;}
     }
     async function processarBlocoGravado(){
@@ -289,8 +296,8 @@
       const name=nomeArquivoBloco().replace(/\.webm$/,mime==="video/mp4"?".mp4":".webm");
       if(cfg.salvarLocal) baixarLocal(blob,name);
       if(cfg.enviarDrive){
-        try{await put({id:crypto.randomUUID(),name,mime,blob,created:Date.now()});enviarFila();}
-        catch(e){cloudStatus.textContent="Drive: falha armazenamento";avisar("Fila não salva: "+e.message);if(!cfg.salvarLocal)baixarLocal(blob,name);}
+        try{await put({id:novoId(),name,mime,blob,created:Date.now()});enviarFila();}
+        catch(e){cloudStatus.textContent="Drive: falha armazenamento";avisar("Fila não salva: "+e.message,true);if(!cfg.salvarLocal)baixarLocal(blob,name);}
       }
     }
     setInterval(enviarFila,5000);
@@ -382,6 +389,22 @@
       modalConfig.classList.add("aberto");
     });
 
+    document.getElementById("btnTeste").addEventListener("click",async()=>{
+      const url=limparUrlScript(document.getElementById("inpScriptUrl").value);
+      const key=document.getElementById("inpKey").value.trim();
+      modalConfig.classList.remove("aberto");
+      if(!/^https:\/\/script\.google\.com\/macros\/s\/[^/]+\/exec$/.test(url)||!key){avisar("Confira URL /exec e chave.",true);return;}
+      const controller=new AbortController(), timer=setTimeout(()=>controller.abort(),60000);
+      avisar("Testando envio ao Drive...",true);
+      try{
+        const r=await fetch(url,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify({action:"test",key}),signal:controller.signal});
+        if(!r.ok)throw Error("HTTP "+r.status);
+        const d=await r.json();
+        if(d.status!=="ok"||!d.id||d.versao!=="2.1")throw Error(d.mensagem||"Resposta inesperada: confira a versão do servidor");
+        avisar("Teste OK: "+d.nome,true);
+      }catch(e){avisar("Teste falhou: "+e.message,true);}
+      finally{clearTimeout(timer);}
+    });
     document.getElementById("btnFechar").addEventListener("click", () => modalConfig.classList.remove("aberto"));
 
     document.getElementById("btnSalvarCfg").addEventListener("click", () => {
@@ -404,6 +427,7 @@
       modalConfig.classList.remove("aberto");
       avisar("Configurações salvas!");
       if (!gravando) iniciarCamera();
+      enviarFila();
     });
 
     if ("geolocation" in navigator) {

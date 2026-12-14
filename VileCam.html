@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>VileCam 2.1</title>
+  <title>VileCam 2.2</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
     body { background: #000; color: #fff; overflow: hidden; height: 100vh; width: 100vw; }
@@ -81,7 +81,7 @@
 
   <div class="modal" id="modalConfig">
     <div class="card">
-      <h2>Configurações do VileCam 2.1</h2>
+      <h2>Configurações do VileCam 2.2</h2>
 <div class="campo"><label>Chave de acesso ao Drive:</label><input type="password" id="inpKey" autocomplete="off"></div>
       <div class="campo">
         <label>URL do Google Apps Script (termina em /exec):</label>
@@ -271,10 +271,13 @@
       try {
         const fila=(await all()).sort((a,b)=>a.created-b.created);
         if(!fila.length) return;
+        cloudStatus.textContent="Drive: "+fila.length+" pendente(s)";
         if(!/^https:\/\/script\.google\.com\/macros\/s\/[^/]+\/exec$/.test(cfg.scriptUrl)||!cfg.key){cloudStatus.textContent="Drive: configure URL/chave";return;}
         if(!navigator.onLine){cloudStatus.textContent="Drive: offline ("+fila.length+")";return;}
         for(const v of fila){
           if(!cfg.enviarDrive) break;
+          cloudStatus.textContent="Drive: preparando";
+          avisar("Enviando: "+v.name,true);
           let d=await post(v,{action:"status"});
           while(!d.done){
             const offset=d.offset;
@@ -283,8 +286,8 @@
             d=await post(v,{action:"chunk",offset,base64});
             if(d.offset===offset&&!d.done) throw Error("Servidor não avançou; nova tentativa");
           }
-          if(d.offset!==v.blob.size||!d.id) throw Error("Confirmação incompleta");
-          await del(v.id); falhas=0; cloudStatus.textContent="Drive: enviado ✔"; avisar("Enviado: "+v.name);
+          if(d.versao!=="2.2"||d.offset!==v.blob.size||d.size!==v.blob.size||d.nome!==v.name||!d.id) throw Error("Confirmação incompleta: "+v.name);
+          await del(v.id); falhas=0; cloudStatus.textContent="Drive: enviado ✔"; avisar("Confirmado no Drive: "+v.name+" ("+v.blob.size+" bytes)",true);
         }
       } catch(e){falhas++;retryAt=Date.now()+Math.min(120000,3000*2**Math.min(falhas,6));cloudStatus.textContent="Drive: pendente";avisar("Drive: "+e.message,true);console.error(e);}
       finally{enviando=false;}
@@ -296,6 +299,7 @@
       const name=nomeArquivoBloco().replace(/\.webm$/,mime==="video/mp4"?".mp4":".webm");
       if(cfg.salvarLocal) baixarLocal(blob,name);
       if(cfg.enviarDrive){
+        if(!enviando) cloudStatus.textContent="Drive: salvando fila";
         try{await put({id:novoId(),name,mime,blob,created:Date.now()});enviarFila();}
         catch(e){cloudStatus.textContent="Drive: falha armazenamento";avisar("Fila não salva: "+e.message,true);if(!cfg.salvarLocal)baixarLocal(blob,name);}
       }
@@ -400,7 +404,7 @@
         const r=await fetch(url,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify({action:"test",key}),signal:controller.signal});
         if(!r.ok)throw Error("HTTP "+r.status);
         const d=await r.json();
-        if(d.status!=="ok"||!d.id||d.versao!=="2.1")throw Error(d.mensagem||"Resposta inesperada: confira a versão do servidor");
+        if(d.status!=="ok"||!d.id||d.versao!=="2.2")throw Error(d.mensagem||"Resposta inesperada: confira a versão do servidor");
         avisar("Teste OK: "+d.nome,true);
       }catch(e){avisar("Teste falhou: "+e.message,true);}
       finally{clearTimeout(timer);}

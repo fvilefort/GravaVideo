@@ -269,8 +269,21 @@
           })
         });
 
+		console.log("HTTP Status:", resp.status);
+		console.log("HTTP StatusText:", resp.statusText);
+		console.log("URL resposta:", resp.url);
+
+		if (!resp.ok) {
+			throw new Error(
+			"Erro HTTP: " + resp.status +
+			" - " + resp.statusText
+			);
+		}
+	
         const texto = await resp.text();
-        let dados = null;
+		console.log("Resposta Google Apps Script:", texto);
+
+		let dados = null;
         try {
           dados = JSON.parse(texto);
         } catch (_) {
